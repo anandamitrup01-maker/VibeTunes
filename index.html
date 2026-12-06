@@ -5,10 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VibeTunes</title>
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#0a1428">
+<meta name="theme-color" content="#07121d">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
-<link rel="icon" type="image/png" href="emojis.com mahindra-black-scorpio-s11-3d-emoji-.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
+  }
+</script>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
 
 <style>
 *{
@@ -1456,6 +1463,10 @@ header{
             <div class="menu-icon">🎵</div>
             <span>Playlist</span>
         </div>
+        <div class="menu-item" onclick="openGarage()">
+    <div class="menu-icon">🚘</div>
+    <span>Garage</span>
+</div>
     </div>
 
     <!-- HERO -->
@@ -1557,8 +1568,8 @@ header{
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10a2 2 0 0 1 2 2v16l-7-4.5L5 21V5a2 2 0 0 1 2-2z"/></svg>
     <span>Library</span>
 </button>
-       <button class="nav-item" onclick="navGo(3)">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M3 12h18"/></svg>
+        <button class="nav-item" onclick="openGarage()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4H3z"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg>
     <span>Garage</span>
 </button>
         <button class="nav-item" onclick="navGo(4)">
@@ -1674,14 +1685,14 @@ header{
 <script>
 /* ===== Per-account storage: har Gmail ka apna data ===== */
 (function () {
-  const KEYS = ['vt_liked', 'vt_fav', 'vt_playlists', 'vt_recent_searches', 'vt_user', 'vt_car', 'vt_last'];
+  const KEYS = ['vt_liked', 'vt_fav', 'vt_playlists', 'vt_recent_searches', 'vt_user', 'vt_last'];
   const proto = Storage.prototype;
   const rawGet = proto.getItem, rawSet = proto.setItem, rawDel = proto.removeItem;
   let uid = rawGet.call(localStorage, 'vt_uid') || '';       // last logged-in account
 
   const scoped = (st, key) => st === localStorage && uid && KEYS.includes(key);
   const map = (st, key) => scoped(st, key) ? key + ':' + uid : key;
-  const touch = (st, key) => { if (scoped(st, key) && !S.pulling && !S.quiet && window.vtPush) window.vtPush(); };
+  const touch = (st, key) => { if (scoped(st, key) && !S.pulling && window.vtPush) window.vtPush(); };
 
   proto.getItem    = function (key)      { return rawGet.call(this, map(this, key)); };
   proto.setItem    = function (key, val) { rawSet.call(this, map(this, key), val); touch(this, key); };
@@ -5016,7 +5027,6 @@ function syncActiveRows() {
 function loadSong(index, keepAnchor) {
     if (!keepAnchor) queueAnchor = null;   // user ne khud gaana chuna to queue ka resume point reset
     if(!songs[index]) return;
-    if (!restoringNow) pendingSeek = null;
     currentSong = index;
     audio.src = songs[currentSong].file;
     songTitle.textContent = songs[currentSong].title;
@@ -5030,6 +5040,13 @@ function loadSong(index, keepAnchor) {
        renderPlaylist();
        syncActiveRows();
        updateTicketInfo();
+       if ('mediaSession' in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: songs[currentSong].title,
+    artist: songs[currentSong].artist,
+    artwork: [{ src: songs[currentSong].cover, sizes: '512x512' }]
+  });
+}
 }
 
 function playPause() {
@@ -5082,65 +5099,7 @@ audio.addEventListener("loadedmetadata", () => {
     durationEl.textContent = formatTime(audio.duration);
 });
 
-audio.addEventListener("ended", () => next());
-
-/* ===== Resume last song (per account) ===== */
-const LAST_KEY = 'vt_last';
-let pendingSeek = null, lastSaveTs = 0, restoringNow = false;
-
-function saveLast(push) {
-    if (pendingSeek !== null || !songs[currentSong]) return;
-    try {
-        vtStore.quiet = !push;
-        localStorage.setItem(LAST_KEY, JSON.stringify({
-            file: songs[currentSong].file,
-            t: Math.floor(audio.currentTime || 0),
-            ts: Date.now()
-        }));
-    } catch (e) {}
-    vtStore.quiet = false;
-}
-
-function restoreLast() {
-    let d = null;
-    try { d = JSON.parse(localStorage.getItem(LAST_KEY)); } catch (e) {}
-    const i = d ? songs.findIndex(s => s.file === d.file) : -1;
-    pendingSeek = null;
-    restoringNow = true;
-    loadSong(i < 0 ? 0 : i);          // saved nahi hai to default: Daiya Daiya
-    restoringNow = false;
-    if (i >= 0 && d.t > 0) {
-        pendingSeek = d.t;
-        currentTimeEl.textContent = formatTime(d.t);
-    } else {
-        currentTimeEl.textContent = '0:00';
-        durationEl.textContent = '0:00';
-    }
-    return i >= 0;
-}
-
-audio.addEventListener('loadedmetadata', () => {
-    if (pendingSeek !== null) {
-        audio.currentTime = Math.min(pendingSeek, Math.max(0, audio.duration - 1));
-        pendingSeek = null;
-    }
-});
-audio.addEventListener('timeupdate', () => {
-    if (Date.now() - lastSaveTs > 5000) { lastSaveTs = Date.now(); saveLast(false); }
-});
-audio.addEventListener('pause', () => saveLast(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(true); });
-window.addEventListener('pagehide', () => saveLast(true));
-
-function resetPlayerForAccount() {
-    audio.pause();
-    isPlaying = false;
-    playBtn.textContent = "▶";
-    queue = []; queueAnchor = null;
-    restoreLast();
-}
-window.addEventListener('vt-synced', resetPlayerForAccount);
-window.addEventListener('vt-signed-out', resetPlayerForAccount);
+audio.addEventListener("ended", next);
 
 progressBar.addEventListener("click", (e) => {
     if (!audio.duration) return;
@@ -5591,9 +5550,48 @@ async function shareTicket() {
     }
 }
 
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('play', playPause);
+  navigator.mediaSession.setActionHandler('pause', playPause);
+  navigator.mediaSession.setActionHandler('nexttrack', next);
+  navigator.mediaSession.setActionHandler('previoustrack', previous);
+}
 // Initial Load
 document.querySelector('.track-count').textContent = '✦ ' + songs.length + ' TRACKS • NON-STOP ✦';
-restoreLast();
+/* ===== Remember last song (Spotify style) ===== */
+const LAST_KEY = 'vt_last';
+function saveLast() {
+    try {
+        localStorage.setItem(LAST_KEY, JSON.stringify({
+            title: songs[currentSong].title,
+            t: Math.floor(audio.currentTime || 0)
+        }));
+    } catch (e) {}
+}
+let startIdx = 0, resumeAt = 0;
+try {
+    const last = JSON.parse(localStorage.getItem(LAST_KEY));
+    if (last) {
+        const i = songs.findIndex(s => s.title === last.title);
+        if (i > -1) { startIdx = i; resumeAt = last.t || 0; }
+    }
+} catch (e) {}
+
+loadSong(startIdx);
+
+if (resumeAt > 0) {
+    audio.addEventListener('loadedmetadata', function once() {
+        audio.currentTime = Math.min(resumeAt, audio.duration || resumeAt);
+        audio.removeEventListener('loadedmetadata', once);
+    });
+}
+
+/* har 3 second me aur app band/hide hote waqt save karo */
+setInterval(() => { if (isPlaying) saveLast(); }, 3000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+window.addEventListener('pagehide', saveLast);
+audio.addEventListener('pause', saveLast);
+audio.addEventListener('loadstart', saveLast);
 [['.background-track', 'mountain-road.png'], ['.moving-road', 'road-transparent.png']].forEach(([sel, src]) => {
     const el = document.querySelector(sel), img = new Image();
     img.onload = () => el.style.setProperty('--ratio', img.naturalWidth / img.naturalHeight);
@@ -6071,7 +6069,6 @@ window.obGoogle = async function () {
 };
 
 window.obLogout = async function () {
-      if (typeof saveLast === 'function') saveLast(true);
   try { await signOut(auth); } catch (e) {}
   obUser = {};
   obOpen('welcome');
@@ -6093,6 +6090,23 @@ window.addEventListener('vt-synced', e => {
              name: (saved && saved.name) || u.displayName || '', done: false });
   openProfile();
   setTimeout(() => window.acEdit && window.acEdit(), 350);
+});
+</script>
+<script>
+/* Last played song: har account ka apna */
+audio.addEventListener('play', () => {
+  try { localStorage.setItem('vt_last', JSON.stringify({ file: songs[currentSong].file })); } catch (e) {}
+});
+
+window.addEventListener('vt-synced', () => {
+  if (isPlaying) return;                       // gaana chal raha ho to mat chhedo
+  let i = 0;                                   // naya account: pehla gaana
+  try {
+    const l = JSON.parse(localStorage.getItem('vt_last'));
+    const k = songs.findIndex(s => l && s.file === l.file);
+    if (k > -1) i = k;
+  } catch (e) {}
+  loadSong(i);
 });
 </script>
 
@@ -6177,7 +6191,7 @@ try {
         { id: 'dust', name: 'Dust', icon: '🏜️' }
     ];
 
-    const isPrem = () => true;
+   const isPrem = () => true;
     const toast = (m, a, f) => { if (typeof showNotification === 'function') showNotification(m, a, f); };
     const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { car: 'scorpio', wx: 'none' }; } catch (e) { return { car: 'scorpio', wx: 'none' }; } };
     const save = g => { try { localStorage.setItem(KEY, JSON.stringify({ car: g.car, wx: g.wx || 'none' })); } catch (e) {} };
@@ -6563,7 +6577,7 @@ try {
             '</div><div class="gx-hint">Tap the selected weather again to turn it off</div></div>';
     }
     const openGarage  = () => { render(); gx.classList.add('show'); };
-   const closeGarage = () => { gx.classList.remove('show'); if (typeof setNav === 'function') setNav(0); };
+    const closeGarage = () => gx.classList.remove('show');
     const premToast = () => toast('This is a Premium feature', 'Upgrade', () => { closeGarage(); if (typeof navGo === 'function') navGo(3); });
 
     gx.addEventListener('click', e => {
@@ -6639,204 +6653,50 @@ try {
     }
     if (g0.car !== 'scorpio' || CAL) apply(g0);
     if (g0.wx && g0.wx !== 'none') weather.set(g0.wx);
-        // har account ka apna car + weather
-    const reapply = () => {
-        const g = load();
-        apply(g);
-        weather.set(g.wx && g.wx !== 'none' ? g.wx : 'none');
-    };
-    window.addEventListener('vt-synced', reapply);
-    window.addEventListener('vt-signed-out', reapply);
 } catch (err) { console.warn('Garage disabled:', err); }
 })();
 </script>
 
-<style>
-.pm{display:none;position:fixed;inset:0;z-index:90000;overflow-y:auto;color:#f5eee3;
-  background:radial-gradient(120% 60% at 50% 0%,#2a1d08 0%,#0d1520 55%,#07121d 100%);
-  padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(28px + env(safe-area-inset-bottom,0px))}
-.pm.show{display:block}
-.pm-wrap{max-width:520px;margin:0 auto}
-.pm-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.pm-x{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font-size:15px;cursor:pointer}
-.pm-badge{font-size:12px;color:#ffb83f;border:1px solid rgba(255,184,63,.4);border-radius:20px;padding:5px 12px}
-.pm-hero{text-align:center;padding:10px 0 20px}
-.pm-crown{width:68px;height:68px;margin:0 auto 14px;border-radius:20px;display:flex;align-items:center;justify-content:center;
-  font-size:34px;background:linear-gradient(145deg,#ffd27a,#e0891a);box-shadow:0 10px 40px rgba(255,184,63,.35)}
-.pm-hero h1{font-size:30px;font-weight:800;letter-spacing:.3px}
-.pm-hero p{color:#b9aea1;font-size:14px;margin-top:6px}
-.pm-feat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:6px 16px;margin-bottom:20px}
-.pm-f{display:flex;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.07)}
-.pm-f:last-child{border:0}
-.pm-f i{font-style:normal;width:40px;height:40px;border-radius:12px;background:rgba(255,184,63,.14);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
-.pm-f b{display:block;font-size:15px}
-.pm-f small{color:#a89d91;font-size:12.5px}
-.pm-f .ck{margin-left:auto;color:#ffb83f;font-size:18px}
-.pm-plans{display:grid;gap:12px;margin-bottom:18px}
-.pm-plan{position:relative;display:flex;align-items:center;gap:14px;padding:16px;border-radius:18px;cursor:pointer;
-  background:rgba(255,255,255,.05);border:2px solid rgba(255,255,255,.1);transition:border-color .2s,background .2s}
-.pm-plan.sel{border-color:#ffb83f;background:rgba(255,184,63,.1)}
-.pm-radio{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.35);flex-shrink:0;display:flex;align-items:center;justify-content:center}
-.pm-plan.sel .pm-radio{border-color:#ffb83f}
-.pm-plan.sel .pm-radio::after{content:"";width:10px;height:10px;border-radius:50%;background:#ffb83f}
-.pm-pn b{display:block;font-size:17px}
-.pm-pn small{color:#a89d91;font-size:12.5px}
-.pm-price{margin-left:auto;text-align:right}
-.pm-price b{font-size:24px;font-weight:800}
-.pm-price s{display:block;color:#8d8377;font-size:12px}
-.pm-tag{position:absolute;top:-10px;right:14px;background:#ffb83f;color:#16120d;font-size:11px;font-weight:700;padding:3px 10px;border-radius:10px}
-.pm-cta{width:100%;height:54px;border:0;border-radius:27px;font-size:16px;font-weight:800;cursor:pointer;color:#16120d;
-  background:linear-gradient(90deg,#ffd27a,#ffb83f);box-shadow:0 8px 28px rgba(255,184,63,.3)}
-.pm-cta:active{transform:scale(.98)}
-.pm-garage{width:100%;height:50px;margin-top:10px;border-radius:25px;border:1.5px solid #ffb83f;background:transparent;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
-.pm-note{text-align:center;color:#8d8377;font-size:12px;margin-top:14px;line-height:1.6}
-.pm-active{background:rgba(60,190,110,.12);border:1px solid rgba(60,190,110,.4);border-radius:16px;padding:14px 16px;margin-bottom:18px;font-size:14px;text-align:center}
-@media(min-width:700px){.pm-plans{grid-template-columns:repeat(3,1fr)}.pm-plan{flex-direction:column;text-align:center;padding:24px 12px}
- .pm-wrap{max-width:760px}.pm-price{margin:0;text-align:center}.pm-radio{display:none}}
-.pm-plans{grid-template-columns:1fr!important;max-width:360px;margin:0 auto 18px}
-</style>
 
-<div class="pm" id="pm">
-  <div class="pm-wrap">
-    <div class="pm-top"><span class="pm-badge" id="pmBadge">Free plan</span><button class="pm-x" onclick="closePremium()" aria-label="Close">✕</button></div>
-    <div class="pm-hero">
-      <div class="pm-crown">👑</div>
-      <h1>VibeTunes Premium</h1>
-      <p>Unlock every car and every weather effect. Pay once, keep it forever.</p>
-    </div>
-    <div class="pm-feat">
-      <div class="pm-f"><i>🚘</i><div><b>Unlock all cars</b><small>Thar, Fortuner, Mustang, Urus, Hilux and Bus</small></div><span class="ck">✓</span></div>
-      <div class="pm-f"><i>🌦️</i><div><b>Unlock all weather</b><small>Snow, Fog and Dust effects</small></div><span class="ck">✓</span></div>
-      <div class="pm-f"><i>✨</i><div><b>Early access</b><small>Future cars and effects included</small></div><span class="ck">✓</span></div>
-    </div>
-    <div id="pmStatus"></div>
-    <div class="pm-plans" id="pmPlans"></div>
-    <button class="pm-cta" id="pmPay" onclick="pmPay()"></button>
-    <button class="pm-garage" onclick="pmGarage()">🚘 Open Garage</button>
-    <div class="pm-note">Secure payment by Razorpay · UPI, cards and net banking<br>One-time payment. No auto-renewal.</div>
-  </div>
-</div>
 
-<script>
-(function () {
-  // VibTunes Garage - No Premium or Payment
 
-  const _navGo = window.navGo;
 
-  window.navGo = function (i) {
-    if (i === 3) {
-      if (typeof setNav === 'function') setNav(3);
-      if (typeof closePlaylist === 'function') closePlaylist();
-      if (typeof closeTicket === 'function') closeTicket();
-      if (typeof closeNav === 'function') closeNav();
 
-      if (window.openGarage) window.openGarage();
-      return;
-    }
 
-    if (typeof _navGo === 'function') {
-      _navGo(i);
-    }
-  };
-
-  // Desktop Garage button
-  const sm = document.querySelector('.side-menu');
-
-  if (sm && !sm.querySelector('[data-vt-garage]')) {
-    const b = document.createElement('div');
-    b.className = 'menu-item';
-    b.setAttribute('data-vt-garage', 'true');
-
-    b.innerHTML =
-      '<div class="menu-icon">🚘</div><span>Garage</span>';
-
-    b.onclick = () => {
-      if (window.openGarage) window.openGarage();
-    };
-
-    sm.appendChild(b);
-  }
-
-})();
-</script>
 
 
 <style>
-.ac{display:none;position:fixed;inset:0;z-index:29000;background:#07090d;color:#fff;flex-direction:column;
+.ac{display:none;position:fixed;inset:0;z-index:29000;background:#000;color:#fff;flex-direction:column;
   padding-top:env(safe-area-inset-top,0px)}
 .ac.show{display:flex}
 .ac-bar{display:flex;align-items:center;gap:22px;padding:14px 16px;flex-shrink:0}
 .ac-back{border:0;background:none;color:var(--gold);cursor:pointer;display:flex;padding:4px}
 .ac-back svg{width:26px;height:26px}
 .ac-bar h1{font-size:19px;font-weight:500}
-.ac-body{flex:1;overflow-y:auto;padding:0 16px calc(30px + env(safe-area-inset-bottom,0px));
-  max-width:560px;width:100%;margin:0 auto}
+.ac-body{flex:1;overflow-y:auto;padding-bottom:calc(30px + env(safe-area-inset-bottom,0px));
+  max-width:640px;width:100%;margin:0 auto}
 .ac-body::-webkit-scrollbar{width:0}
-
-.ac-hero{text-align:center;padding:14px 0 18px;
-  background:radial-gradient(60% 70% at 50% 28%,rgba(255,184,63,.16),transparent 70%)}
-.ac-avatar{width:90px;height:90px;margin:0 auto;border-radius:50%;border:3px solid var(--gold);
-  background:#17171b;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  font-size:46px;font-weight:700;color:var(--gold)}
-.ac-avatar img{width:100%;height:100%;object-fit:cover}
-.ac-hname{font-size:24px;font-weight:700;margin-top:14px}
-.ac-hmail{color:#9a9a9f;font-size:15px;margin-top:4px;word-break:break-all}
-.ac-editbtn{margin-top:16px;padding:11px 30px;border-radius:24px;border:1px solid rgba(255,184,63,.55);
-  background:rgba(255,184,63,.1);color:var(--gold);font-size:16px;font-weight:600;cursor:pointer}
-
-.ac-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:6px 0 24px}
-.ac-stat{background:#12141b;border:1px solid rgba(255,255,255,.07);border-radius:20px;padding:18px 6px;
-  text-align:center;cursor:pointer}
-.ac-stat b{display:block;font-size:26px;font-weight:600}
-.ac-stat span{color:#9a9a9f;font-size:15px}
-
-.ac-label{color:#9a9a9f;font-size:14px;letter-spacing:2px;margin:0 4px 10px}
-.ac-card{background:#12141b;border:1px solid rgba(255,255,255,.07);border-radius:22px;overflow:hidden;margin-bottom:20px}
-.ac-item{display:flex;align-items:center;gap:16px;width:100%;padding:16px;border:0;background:none;
-  color:#fff;text-align:left;cursor:pointer}
-.ac-item + .ac-item{border-top:1px solid rgba(255,255,255,.07)}
-.ac-item:active{background:rgba(255,255,255,.04)}
-.ac-ico{width:50px;height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.ac-ico svg{width:24px;height:24px}
-.ac-txt{flex:1;min-width:0}
-.ac-txt b{display:block;font-size:19px;font-weight:600}
-.ac-txt small{display:block;margin-top:3px;color:#9a9a9f;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ac-chev{width:20px;height:20px;color:#6b6b72;flex-shrink:0}
-.ac-danger .ac-txt b{color:#ff6b6b}
-
-/* edit sheet */
-.ac-sheet-av{width:84px;height:84px;margin:4px auto 10px;border-radius:50%;border:2px solid var(--gold);
-  background:#17171b;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  font-size:40px;font-weight:700;color:var(--gold)}
-.ac-sheet-av img{width:100%;height:100%;object-fit:cover}
+.ac-user{display:flex;align-items:center;gap:16px;padding:10px 20px 8px}
+.ac-av{width:62px;height:62px;border-radius:50%;background:#3a3a3c;display:flex;align-items:center;
+  justify-content:center;overflow:hidden;flex-shrink:0;color:#aaa}
+.ac-av img{width:100%;height:100%;object-fit:cover}
+.ac-av svg{width:30px;height:30px}
+.ac-name{flex:1;min-width:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-name.ph{color:#9a9a9f}
+.ac-edit{border:0;background:none;color:var(--gold);font-size:17px;cursor:pointer;padding:6px 0}
+.ac-cap{padding:6px 20px 18px;color:#9a9a9f;font-size:15px;line-height:1.35}
+.ac-div{height:1px;background:#262629}
+.ac-sec{padding:22px 20px 8px;color:var(--gold);font-weight:700;font-size:17px}
+.ac-note{padding:0 20px 6px;color:#9a9a9f;font-size:14.5px;line-height:1.35}
+.ac-row{display:block;width:100%;text-align:left;border:0;background:none;color:#fff;
+  padding:14px 20px;font-size:17px;cursor:pointer}
+.ac-row:active{background:#1c1c1e}
+.ac-row small{display:block;margin-top:3px;color:#9a9a9f;font-size:14.5px;word-break:break-all}
+.ac-sheet-av{width:84px;height:84px;margin:4px auto 10px}
 .ac-photo{display:block;width:100%;border:0;background:none;text-align:center;color:var(--gold);font-size:15px;font-weight:600;cursor:pointer;margin-bottom:16px;padding:6px}
 .ac-lbl{font-size:13px;color:#9a9a9f;margin:2px 0 6px}
 .sh-input[type=date]{color-scheme:dark}
 .ac-err{color:#ff6b6b;font-size:13px;min-height:16px;margin-bottom:8px}
-
-/* Account page: desktop sizes matched to the phone look */
-@media (hover:hover) and (pointer:fine), (max-width:1024px){
-  .ac-body{max-width:420px}
-  .ac-bar{padding:12px 16px;gap:16px}
-  .ac-bar h1{font-size:15px}
-  .ac-back svg{width:20px;height:20px}
-  .ac-avatar{width:68px;height:68px;font-size:34px;border-width:2px}
-  .ac-hname{font-size:18px;margin-top:10px}
-  .ac-hmail{font-size:11.5px;margin-top:3px}
-  .ac-editbtn{margin-top:12px;padding:8px 22px;font-size:12px}
-  .ac-stats{gap:9px;margin:4px 0 18px}
-  .ac-stat{padding:13px 4px;border-radius:16px}
-  .ac-stat b{font-size:20px}
-  .ac-stat span{font-size:11.5px}
-  .ac-label{font-size:11px;letter-spacing:1.6px;margin-bottom:8px}
-  .ac-card{border-radius:17px;margin-bottom:15px}
-  .ac-item{gap:12px;padding:12px}
-  .ac-ico{width:38px;height:38px;border-radius:11px}
-  .ac-ico svg{width:19px;height:19px}
-  .ac-txt b{font-size:14.5px}
-  .ac-txt small{font-size:11.5px;margin-top:2px}
-  .ac-chev{width:16px;height:16px}
-}
 </style>
 
 <div class="ac" id="ac">
@@ -6851,45 +6711,50 @@ try {
 
 <script>
 (function () {
+  const PERSON = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.2"/><path d="M3.8 21c.6-4.4 4-6.6 8.2-6.6s7.6 2.2 8.2 6.6z"/></svg>';
   let pendingAvatar = null;
 
-  const CHEV = '<svg class="ac-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
-  const ICO_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
-  const ICO_CAR  = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M3 12h18"/></svg>';
- const ICO_OUT  = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 8l-4 4 4 4M6 12h11"/></svg>';
-
-  const initial = u => ((u.name || u.id || 'U').trim()[0] || 'U').toUpperCase();
-  const avatarHTML = u => (u.avatar && u.avatar.startsWith('data:')) ? '<img src="' + u.avatar + '" alt="">' : esc(initial(u));
-
-  function item(act, color, icon, title, sub, extra) {
-    return '<button class="ac-item ' + (extra || '') + '" data-ac="' + act + '">' +
-      '<span class="ac-ico" style="background:' + color + '">' + icon + '</span>' +
-      '<span class="ac-txt"><b>' + title + '</b><small>' + esc(sub) + '</small></span>' + CHEV + '</button>';
-  }
+  const avatarHTML = a => (a && a.startsWith('data:')) ? '<img src="' + a + '" alt="">' : PERSON;
+  const premUntil = () => { try { return (JSON.parse(localStorage.getItem('vt_premium')) || {}).until || 0; } catch (e) { return 0; } };
+  const fmtDate = ms => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
   function acRender() {
-    const u = getUser() || {};
-    document.getElementById('acBody').innerHTML =
-      '<div class="ac-hero">' +
-        '<div class="ac-avatar">' + avatarHTML(u) + '</div>' +
-        '<div class="ac-hname">' + esc(u.name || 'Your Name') + '</div>' +
-        '<div class="ac-hmail">' + esc(u.id || '') + '</div>' +
-        '<button class="ac-editbtn" data-ac="edit">Edit profile</button>' +
-      '</div>' +
-      '<div class="ac-stats">' +
-        '<div class="ac-stat" data-ac="liked"><b>' + getLiked().length + '</b><span>Liked</span></div>' +
-        '<div class="ac-stat" data-ac="fav"><b>' + getFav().length + '</b><span>Favourites</span></div>' +
-        '<div class="ac-stat" data-ac="playlists"><b>' + getPls().length + '</b><span>Playlists</span></div>' +
-      '</div>' +
-      '<div class="ac-label">ACCOUNT</div>' +
-      '<div class="ac-card">' +
-        item('edit', '#3b6cf6', ICO_EDIT, 'Profile', 'Name, photo and date of birth') +
-        item('garage', '#1f9d55', ICO_CAR, 'Garage', 'Change your car and weather') +
-      '</div>' +
-      '<div class="ac-card">' +
-        item('signout', '#5a2330', ICO_OUT, 'Sign Out', u.id || '', 'ac-danger') +
-      '</div>';
-  }
+  const u = getUser() || {};
+  const S = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
+  const I = {
+    edit: S('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>'),
+    car:  S('<path d="M5 16v-5l2-5h10l2 5v5M3 16h18M7 19v-3M17 19v-3"/>'),
+    out:  S('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>')
+  };
+  const chev = '<svg class="av-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+  const row = (act, ico, bg, title, sub, cls) =>
+    '<button class="av-row ' + (cls || '') + '" data-ac="' + act + '"><span class="av-ico" style="background:' + bg + '">' + ico +
+    '</span><span class="av-txt"><b>' + title + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + chev + '</button>';
+
+  const initial = esc(((u.name || u.id || '?').trim()[0] || '?').toUpperCase());
+  const photo = (u.avatar && u.avatar.startsWith('data:')) ? '<img src="' + u.avatar + '" alt="">' : initial;
+
+  document.getElementById('acBody').innerHTML =
+    '<div class="av-hero">' +
+      '<div class="av-ph"><div>' + photo + '</div></div>' +
+      '<div class="av-name">' + esc(u.name || 'Your Name') + '</div>' +
+      '<div class="av-mail">' + esc(u.id || '') + '</div>' +
+      '<button class="av-edit" data-ac="edit">Edit profile</button>' +
+    '</div>' +
+    '<div class="av-stats">' +
+      '<button class="av-stat" data-ac="liked"><b>' + getLiked().length + '</b><small>Liked</small></button>' +
+      '<button class="av-stat" data-ac="fav"><b>' + getFav().length + '</b><small>Favourites</small></button>' +
+      '<button class="av-stat" data-ac="playlists"><b>' + getPls().length + '</b><small>Playlists</small></button>' +
+    '</div>' +
+    '<div class="av-lbl">Account</div>' +
+    '<div class="av-group">' +
+      row('edit', I.edit, '#3a6df0', 'Profile', 'Name, photo and date of birth') +
+      row('garage', I.car, '#1e8c4e', 'Garage', 'Change your car and weather') +
+    '</div>' +
+    '<div class="av-group">' +
+      row('signout', I.out, '#5b2530', 'Sign Out', u.id || '', 'av-out') +
+    '</div>';
+}
 
   window.openProfile = function () {
     acRender();
@@ -6907,9 +6772,9 @@ try {
     pendingAvatar = u.avatar && u.avatar.startsWith('data:') ? u.avatar : null;
     openSheet(
       '<div class="sh-grab"></div><h3 class="sh-title">Edit Profile</h3>' +
-      '<div class="ac-sheet-av" id="acPrev">' + avatarHTML({ ...u, avatar: pendingAvatar }) + '</div>' +
+      '<div class="ac-av ac-sheet-av" id="acPrev">' + avatarHTML(pendingAvatar) + '</div>' +
       '<button type="button" class="ac-photo" data-sact="acpick">Choose photo</button>' +
-      '<input type="file" id="acFile" accept="image/*" style="display:none" onchange="acPhoto(this)">' +
+'<input type="file" id="acFile" accept="image/*" style="display:none" onchange="acPhoto(this)">' +
       '<div class="ac-lbl">Name</div>' +
       '<input class="sh-input" id="acName" maxlength="30" placeholder="Enter your name" value="' + esc(u.name || '') + '">' +
       '<div class="ac-lbl">Date of birth</div>' +
@@ -6919,22 +6784,22 @@ try {
     );
   }
   window.acPhoto = function (inp) {
-    const f = inp.files && inp.files[0]; if (!f) return;
-    const url = URL.createObjectURL(f), img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas'); c.width = c.height = 200;
-      const s = Math.min(img.width, img.height);
-      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 200, 200);
-      pendingAvatar = c.toDataURL('image/jpeg', 0.85);
-      document.getElementById('acPrev').innerHTML = '<img src="' + pendingAvatar + '" alt="">';
-      URL.revokeObjectURL(url); inp.value = '';
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url); inp.value = '';
-      showNotification('This image format is not supported. Please choose a JPG or PNG.');
-    };
-    img.src = url;
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 200;
+    const s = Math.min(img.width, img.height);
+    c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 200, 200);
+    pendingAvatar = c.toDataURL('image/jpeg', 0.85);
+    document.getElementById('acPrev').innerHTML = avatarHTML(pendingAvatar);
+    URL.revokeObjectURL(url); inp.value = '';
   };
+  img.onerror = () => {
+    URL.revokeObjectURL(url); inp.value = '';
+    showNotification('This image format is not supported. Please choose a JPG or PNG.');
+  };
+  img.src = url;
+};
   function saveEdit() {
     const name = document.getElementById('acName').value.trim();
     const dob = document.getElementById('acDob').value;
@@ -6949,19 +6814,19 @@ try {
     showNotification('Profile updated');
   }
   sheetEl.addEventListener('click', e => {
-    const el = e.target.closest('[data-sact]'); if (!el) return;
-    if (el.dataset.sact === 'acsave') saveEdit();
-    else if (el.dataset.sact === 'acpick') document.getElementById('acFile').click();
-  });
+  const el = e.target.closest('[data-sact]'); if (!el) return;
+  if (el.dataset.sact === 'acsave') saveEdit();
+  else if (el.dataset.sact === 'acpick') document.getElementById('acFile').click();
+});
 
-  /* ---- Actions ---- */
+  /* ---- Row actions ---- */
   document.getElementById('acBody').addEventListener('click', e => {
     const el = e.target.closest('[data-ac]'); if (!el) return;
     const a = el.dataset.ac;
     if (a === 'edit') openEdit();
+    else if (a === 'fav') { closeAccount(); openFavView(); }
     else if (a === 'garage') { closeAccount(); if (window.openGarage) window.openGarage(); }
     else if (a === 'liked') { closeAccount(); openLikedSongs(); }
-    else if (a === 'fav') { closeAccount(); openFavView(); }
     else if (a === 'playlists') { closeAccount(); openNav('library'); setNav(2); nvCat = '__playlists'; updateNv(); }
     else if (a === 'signout') {
       if (confirm('Sign out of VibeTunes?')) {
@@ -6972,6 +6837,7 @@ try {
   });
 })();
 </script>
+
 <script type="module">
 import { getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -7005,16 +6871,7 @@ onAuthStateChanged(auth, async user => {
     S.pulling = true;
     if (snap.exists()) {
       const data = snap.data().data || {};
-      S.KEYS.forEach(k => {
-  if (data[k] == null) return;
-  if (k === 'vt_last') {
-    try {
-      const l = JSON.parse(localStorage.getItem(k) || 'null'), r = JSON.parse(data[k]);
-      if (l && r && l.ts >= r.ts) return;
-    } catch (e) {}
-  }
-  localStorage.setItem(k, data[k]);
-});
+      S.KEYS.forEach(k => { if (data[k] != null) localStorage.setItem(k, data[k]); });
     } else {
       S.adoptLegacy();
       S.pulling = false; push();
@@ -7027,526 +6884,37 @@ onAuthStateChanged(auth, async user => {
 });
 </script>
 
-<style>
-.np{display:none;position:fixed;inset:0;z-index:28000;flex-direction:column;color:#fff;background:#0b1118;overflow:hidden;
-  padding:calc(14px + env(safe-area-inset-top,0px)) 22px calc(18px + env(safe-area-inset-bottom,0px))}
-.np.show{display:flex;animation:npUp .28s ease-out}
-@keyframes npUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
-.np>*{position:relative;z-index:1}
-.np>.np-bg{position:absolute;inset:-40px;z-index:0;background-size:cover;background-position:center;
-  filter:blur(40px) saturate(1.4);opacity:.6;transform:scale(1.2)}
-.np::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
-  background:linear-gradient(180deg,rgba(0,0,0,.15),rgba(7,12,18,.93) 80%)}
-.np-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0}
-.np-ic{width:40px;height:40px;border:0;background:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
-.np-ic svg{width:26px;height:26px}
-.np-from{text-align:center;min-width:0}
-.np-from small{display:block;font-size:11px;color:#d0d0d0}
-.np-from b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-art{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;margin:14px 0}
-.np-art img{width:min(100%,52dvh);aspect-ratio:1;object-fit:cover;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
-.np-info{display:flex;align-items:center;gap:12px;flex-shrink:0}
-.np-txt{flex:1;min-width:0}
-.np-txt h2{font-size:22px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-txt p{margin-top:3px;font-size:15px;color:#c3c3c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-like{width:36px;height:36px;border:0;background:none;color:#fff;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-.np-like svg{width:30px;height:30px}
-.np-like.on{color:#1ed760}
-.np-prog{margin-top:16px;flex-shrink:0}
-.np-seek{-webkit-appearance:none;appearance:none;display:block;width:100%;height:4px;border-radius:2px;outline:0;margin:8px 0;
-  background:linear-gradient(90deg,#fff var(--p,0%),rgba(255,255,255,.28) var(--p,0%))}
-.np-seek::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#fff}
-.np-seek::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:#fff}
-.np-times{display:flex;justify-content:space-between;font-size:12px;color:#c3c3c3;font-variant-numeric:tabular-nums}
-.np-ctrl{display:flex;align-items:center;justify-content:space-between;margin-top:10px;flex-shrink:0}
-.np-ctrl button{border:0;background:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;width:48px;height:48px}
-.np-ctrl button svg{width:28px;height:28px}
-.np-ctrl .np-big{width:72px;height:72px;border-radius:50%;background:#fff;color:#000}
-.np-ctrl .np-big svg{width:34px;height:34px}
-.np-ctrl button.on{color:var(--gold)}
-.np-bot{display:flex;justify-content:space-between;margin-top:8px;flex-shrink:0}
-.np-bot button{border:0;background:none;color:#fff;cursor:pointer;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
-.np-bot svg{width:24px;height:24px}
-.player .album,.player .song{cursor:pointer}
-</style>
-
-<div class="np" id="np">
-  <div class="np-bg" id="npBg"></div>
-
-  <div class="np-top">
-    <button class="np-ic" onclick="closeNowPlaying()" aria-label="Close">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-    </button>
-    <div class="np-from"><small>Playing from</small><b id="npFrom">Vibe Tunes</b></div>
-    <button class="np-ic" id="npMore" aria-label="More">
-      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
-    </button>
-  </div>
-
-  <div class="np-art"><img id="npCover" alt="" onerror="this.src='scorpio-body.png'"></div>
-
-  <div class="np-info">
-    <div class="np-txt"><h2 id="npTitle">-</h2><p id="npArtist">-</p></div>
-    <button class="np-like" id="npLike" aria-label="Like"></button>
-  </div>
-
-  <div class="np-prog">
-    <input type="range" class="np-seek" id="npSeek" min="0" max="1000" value="0">
-    <div class="np-times"><span id="npCur">0:00</span><span id="npDur">0:00</span></div>
-  </div>
-
-  <div class="np-ctrl">
-    <button id="npShuffle" aria-label="Shuffle">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
-    </button>
-    <button id="npPrev" aria-label="Previous">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg>
-    </button>
-    <button class="np-big" id="npPlay" aria-label="Play/Pause"></button>
-    <button id="npNext" aria-label="Next">
-      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 5H18v14h-2.5zM4 5l10.5 7L4 19z"/></svg>
-    </button>
-    <button id="npSleep" aria-label="Sleep timer">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5"/></svg>
-    </button>
-  </div>
-
-  <div class="np-bot">
-    <button id="npTicket" aria-label="Ticket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2.5"/></svg></button>
-    <button id="npShare" aria-label="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/></svg></button>
-  </div>
-</div>
-
-<script>
-/* ===== Spotify-style Now Playing screen ===== */
-(function () {
-  const $ = id => document.getElementById(id);
-  const np = $('np'), seek = $('npSeek');
-  const PLAY  = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-  const PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
-  const LIKE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/></svg>';
-  const LIKE_ON  = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#1ed760"/><path d="M7 12.5l3.5 3.5L17 9" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  let shuffleOn = false, seeking = false;
-
-  const isMob = () => window.matchMedia('(max-width: 1024px)').matches;
-  const setP = v => seek.style.setProperty('--p', (v / 10) + '%');
-
-  function syncMeta() {
-    const s = songs[currentSong]; if (!s) return;
-    $('npTitle').textContent = s.title;
-    $('npArtist').textContent = s.artist;
-    $('npCover').src = s.cover;
-    $('npBg').style.backgroundImage = 'url("' + s.cover + '")';
-    $('npFrom').textContent = 'Vibe Tunes · ' + s.category;
-    const liked = getLiked().includes(s.title);
-    $('npLike').innerHTML = liked ? LIKE_ON : LIKE_OFF;
-    $('npLike').classList.toggle('on', liked);
-    $('npDur').textContent = formatTime(audio.duration);
-  }
-  function syncPlay() { $('npPlay').innerHTML = audio.paused ? PLAY : PAUSE; }
-  function syncTime() {
-    if (seeking) return;
-    const v = audio.duration ? (audio.currentTime / audio.duration) * 1000 : 0;
-    seek.value = v; setP(v);
-    $('npCur').textContent = formatTime(audio.currentTime);
-    $('npDur').textContent = formatTime(audio.duration);
-    $('npSleep').classList.toggle('on', !!sleepEnd);
-  }
-
-  window.openNowPlaying = function () {
-    syncMeta(); syncPlay(); syncTime();
-    $('npShuffle').classList.toggle('on', shuffleOn);
-    np.classList.add('show');
-  };
-  window.closeNowPlaying = function () { np.classList.remove('show'); };
-
-  // mini player par tap = full screen
-  ['.player .album', '.player .song'].forEach(sel => {
-    document.querySelector(sel).addEventListener('click', e => {
-      if (e.target.closest('.progress')) return;
-      if (isMob()) openNowPlaying();
-    });
-  });
-
-  // audio events se sab sync rehta hai
-  audio.addEventListener('loadstart', () => { syncMeta(); syncTime(); });
-  audio.addEventListener('loadedmetadata', syncTime);
-  audio.addEventListener('timeupdate', syncTime);
-  audio.addEventListener('play', syncPlay);
-  audio.addEventListener('pause', syncPlay);
-  window.addEventListener('vt-synced', () => { syncMeta(); syncPlay(); syncTime(); });
-  window.addEventListener('vt-signed-out', closeNowPlaying);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeNowPlaying(); });
-
-  // seek bar
-  seek.addEventListener('input', () => {
-    seeking = true; setP(+seek.value);
-    if (audio.duration) $('npCur').textContent = formatTime(seek.value / 1000 * audio.duration);
-  });
-  seek.addEventListener('change', () => {
-    if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
-    seeking = false;
-  });
-
-  // controls
-  $('npPlay').onclick = () => playPause();
-  $('npNext').onclick = () => next();
-  $('npPrev').onclick = () => previous();
-  $('npShuffle').onclick = () => {
-    shuffleOn = !shuffleOn;
-    $('npShuffle').classList.toggle('on', shuffleOn);
-    showNotification(shuffleOn ? 'Shuffle on' : 'Shuffle off');
-  };
-  $('npSleep').onclick = () => openSleep();
-  $('npTicket').onclick = () => openTicket();
-  $('npMore').onclick = () => openSongMenu(currentSong);
-  $('npShare').onclick = () => {
-    const s = songs[currentSong], text = s.title + ' - ' + s.artist;
-    if (navigator.share) navigator.share({ title: s.title, text: text + ' | VibeTunes', url: location.href }).catch(() => {});
-    else { navigator.clipboard && navigator.clipboard.writeText(text + ' ' + location.href).catch(() => {}); showNotification('Link copied'); }
-  };
-  $('npLike').onclick = () => {
-    const s = songs[currentSong], on = toggleIn(LIKED_KEY, s.title);
-    syncMeta();
-    if (on) showNotification('Added to Liked Songs', 'View', () => { closeNowPlaying(); openLikedSongs(); });
-    else showNotification('Removed from Liked Songs');
-    if (typeof nvMode !== 'undefined' && nvMode) renderNvBody();
-  };
-
-  // shuffle: queue khali ho to random gaana
-  const _next = window.next;
-  window.next = function () {
-    if (shuffleOn && !queue.length && songs.length > 1) {
-      let i; do { i = Math.floor(Math.random() * songs.length); } while (i === currentSong);
-      const was = isPlaying;
-      loadSong(i);
-      if (was) audio.play();
-      return;
-    }
-    _next();
-  };
-})();
-</script>
 
 <style>
-.dl-btn{padding:4px;color:var(--gold);cursor:pointer;flex-shrink:0;display:flex;align-items:center;transition:transform .2s}
-.dl-btn:hover{transform:scale(1.15)}
-.dl-btn svg{width:clamp(18px,1.6vw,22px);height:clamp(18px,1.6vw,22px)}
-@media (max-width:1024px){.dl-btn{display:none}}
-.dl-busy{animation:dlPulse 1s ease-in-out infinite}
-@keyframes dlPulse{50%{opacity:.35}}
-
-
-.dlp{display:none;position:fixed;inset:0;z-index:29500;background:#07090d;color:#fff;flex-direction:column;
-  padding-top:env(safe-area-inset-top,0px)}
-.dlp.show{display:flex}
-.dlp-bar{display:flex;align-items:center;gap:18px;padding:14px 16px;flex-shrink:0}
-.dlp-back{border:0;background:none;color:var(--gold);cursor:pointer;display:flex;padding:4px}
-.dlp-back svg{width:24px;height:24px}
-.dlp-bar h1{font-size:19px;font-weight:500}
-.dlp-body{flex:1;overflow-y:auto;padding:0 16px calc(24px + env(safe-area-inset-bottom,0px));max-width:560px;width:100%;margin:0 auto}
-.dlp-body::-webkit-scrollbar{width:0}
-.dlp-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 4px 12px;color:#9a9a9f;font-size:14px}
-.dlp-playall{border:0;border-radius:20px;background:var(--gold);color:#16120d;font-weight:700;font-size:13px;padding:8px 18px;cursor:pointer}
-.dlp-row{display:flex;align-items:center;gap:12px;padding:8px 4px;border-radius:10px;cursor:pointer}
-.dlp-row.active{background:rgba(255,184,63,.14)}
-.dlp-row img,.dlp-row .dlp-ph{width:48px;height:48px;border-radius:6px;object-fit:cover;flex-shrink:0;background:rgba(255,255,255,.1);
-  display:flex;align-items:center;justify-content:center}
-.dlp-info{flex:1;min-width:0}
-.dlp-info h3{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dlp-info p{font-size:12px;color:#9a9a9f;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dlp-del{border:0;background:none;color:#a8a8a8;font-size:18px;padding:8px 10px;cursor:pointer}
-.dlp-empty{text-align:center;color:#888;padding:60px 16px;font-size:14px;line-height:1.7}
-@media (hover:hover) and (pointer:fine){.dlp-body{max-width:420px}.dlp-bar h1{font-size:15px}}
+.ac{background:#07090d}
+.av-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:6px 20px 22px;position:relative}
+.av-hero::before{content:"";position:absolute;top:-30px;left:50%;width:300px;height:210px;transform:translateX(-50%);
+  background:radial-gradient(closest-side,rgba(255,184,63,.2),transparent);pointer-events:none}
+.av-ph{position:relative;width:98px;height:98px;border-radius:50%;padding:3px;background:linear-gradient(135deg,#ffd27a,#e0891a)}
+.av-ph>div{width:100%;height:100%;border-radius:50%;background:#1c1c1e;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;font-size:40px;font-weight:800;color:#ffd27a}
+.av-ph img{width:100%;height:100%;object-fit:cover}
+.av-name{position:relative;font-size:23px;font-weight:800;margin-top:14px}
+.av-mail{position:relative;color:#9a9a9f;font-size:13.5px;margin-top:3px;word-break:break-all}
+.av-edit{position:relative;margin-top:14px;padding:9px 24px;border-radius:20px;border:1px solid rgba(255,184,63,.5);
+  background:rgba(255,184,63,.1);color:var(--gold);font-size:14px;font-weight:700;cursor:pointer}
+.av-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 16px 18px}
+.av-stat{background:#14171d;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px 6px;text-align:center;cursor:pointer;color:#fff}
+.av-stat:active{background:#1b1f27}
+.av-stat b{display:block;font-size:22px;font-weight:800}
+.av-stat small{color:#9a9a9f;font-size:12px}
+.av-lbl{padding:4px 22px 8px;color:#8d8d93;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}
+.av-group{margin:0 16px 16px;background:#14171d;border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,.06)}
+.av-row{display:flex;align-items:center;gap:14px;width:100%;padding:13px 14px;border:0;background:none;color:#fff;text-align:left;cursor:pointer}
+.av-row:active{background:#1b1f27}
+.av-row+.av-row{border-top:1px solid rgba(255,255,255,.06)}
+.av-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#fff}
+.av-ico svg{width:20px;height:20px}
+.av-txt{flex:1;min-width:0}
+.av-txt b{display:block;font-weight:600;font-size:15.5px}
+.av-txt small{display:block;color:#9a9a9f;font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av-chev{width:18px;height:18px;color:#5d5d63;flex-shrink:0}
+.av-out .av-txt b{color:#ff6b6b}
 </style>
-
-<div class="dlp" id="dlp">
-  <div class="dlp-bar">
-    <button class="dlp-back" onclick="closeDl()" aria-label="Back">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-    </button>
-    <h1>Downloads</h1>
-  </div>
-  <div class="dlp-body" id="dlpBody"></div>
-</div>
-
-<script>
-/* ===== OFFLINE DOWNLOADS (in-app, per account) ===== */
-(function () {
-try {
-  const $ = id => document.getElementById(id);
-  const toast = (m, a, f) => showNotification(m, a, f);
-  const recs = new Map();           // file -> record {file,title,artist,cover,blob,coverBlob,size,ts}
-  const busy = new Set();
-  let db = null, curUrl = null, listUrls = [];
-
-  const ICO_DL   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v7.5M8.5 11.5 12 15l3.5-3.5"/></svg>';
-  const ICO_DONE = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffb83f"/><path d="M12 6.5v8M8.5 11.5 12 15l3.5-3.5" fill="none" stroke="#16120d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const CHEV = '<svg class="ac-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
-
-  /* ---------- storage ---------- */
-  const uidNow = () => { try { return localStorage.getItem('vt_uid') || 'guest'; } catch (e) { return 'guest'; } };
-  const req = r => new Promise((ok, bad) => { r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
-  const store = mode => db.transaction('songs', mode).objectStore('songs');
-  function openDB() {
-    return new Promise((ok, bad) => {
-      const r = indexedDB.open('vt_downloads_' + uidNow(), 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'file' });
-      r.onsuccess = () => ok(r.result);
-      r.onerror = () => bad(r.error);
-    });
-  }
-  async function init() {              // runs on load and whenever the account changes
-    recs.clear();
-    try {
-      if (db) db.close();
-      db = await openDB();
-      (await req(store('readonly').getAll())).forEach(d => recs.set(d.file, d));
-    } catch (e) { db = null; }
-    refreshUI();
-  }
-
-  const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
-  const idxOf = file => songs.findIndex(s => s.file === file);
-
-  /* ---------- download / remove ---------- */
-  async function download(i) {
-    const s = songs[i]; if (!s) return;
-    if (!db) return toast('Downloads are not available in this browser');
-    if (recs.has(s.file)) return toast('Already downloaded', 'View', openDl);
-    if (busy.has(s.file)) return toast('Already downloading');
-    busy.add(s.file); refreshUI();
-    toast('Downloading ' + s.title);
-    try {
-      const res = await fetch(s.file);
-      if (!res.ok) throw new Error('http ' + res.status);
-      const total = +res.headers.get('content-length') || 0;
-      const rd = res.body.getReader(), chunks = []; let got = 0, lastT = 0;
-      for (;;) {
-        const { done, value } = await rd.read(); if (done) break;
-        chunks.push(value); got += value.length;
-        if (total && Date.now() - lastT > 700) { lastT = Date.now(); toast('Downloading ' + Math.round(got / total * 100) + '%'); }
-      }
-      const blob = new Blob(chunks, { type: res.headers.get('content-type') || 'audio/mpeg' });
-      let coverBlob = null;
-      try { const cr = await fetch(s.cover); if (cr.ok) coverBlob = await cr.blob(); } catch (e) {}
-      const rec = { file: s.file, title: s.title, artist: s.artist, cover: s.cover, blob, coverBlob, size: blob.size, ts: Date.now() };
-      await req(store('readwrite').put(rec));
-      recs.set(s.file, rec);
-      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-      toast('Downloaded', 'View', openDl);
-    } catch (e) {
-      toast(e && e.name === 'QuotaExceededError' ? 'Not enough storage space' : 'Download failed. Check your connection.');
-    }
-    busy.delete(s.file); refreshUI();
-  }
-  async function removeDl(file) {
-    try { await req(store('readwrite').delete(file)); } catch (e) {}
-    recs.delete(file); refreshUI();
-    toast('Download removed');
-  }
-
-  /* ---------- play from the local copy ---------- */
-  const _ls = window.loadSong;
-  window.loadSong = function (i, keep) {
-    _ls(i, keep);
-    const s = songs[i], r = s && recs.get(s.file);
-    if (r) {
-      if (curUrl) URL.revokeObjectURL(curUrl);
-      curUrl = URL.createObjectURL(r.blob);
-      audio.src = curUrl;
-    }
-  };
-  function playRec(file) {
-    const i = idxOf(file); if (i < 0) return;
-    loadSong(i);
-    audio.play().then(() => { isPlaying = true; playBtn.textContent = '⏸'; renderPlaylist(); }).catch(() => {});
-    renderDl();
-  }
-  function playAll() {
-    const list = [...recs.values()].sort((a, b) => b.ts - a.ts).map(r => idxOf(r.file)).filter(i => i >= 0);
-    if (!list.length) return;
-    playRec(songs[list[0]].file);
-    queue.length = 0; list.slice(1).forEach(i => queue.push(i));
-  }
-
-  /* ---------- menu entry in the ⋮ sheet ---------- */
-  const _osm = window.openSongMenu;
-  window.openSongMenu = function (i) {
-    _osm(i);
-    const s = songs[i], has = recs.has(s.file), isBusy = busy.has(s.file);
-    const b = document.createElement('button');
-    b.className = 'sh-opt' + (has ? ' sh-on' : '');
-    b.dataset.sact = has ? 'rmdl' : 'dl'; b.dataset.i = i;
-    b.innerHTML = '<span class="sh-ico">' + (has ? ICO_DONE : ICO_DL) + '</span>' +
-      (has ? 'Remove download' : isBusy ? 'Downloading...' : 'Download');
-    const fav = sheetEl.querySelector('[data-sact="fav"]');
-    fav ? fav.before(b) : sheetEl.appendChild(b);
-  };
-  sheetEl.addEventListener('click', e => {
-    const el = e.target.closest('[data-sact="dl"],[data-sact="rmdl"]'); if (!el) return;
-    const i = +el.dataset.i, s = songs[i];
-    closeSheet();
-    if (el.dataset.sact === 'dl') download(i); else removeDl(s.file);
-  });
-
-  /* ---------- icons: Now Playing + desktop player ---------- */
- 
-  const dtBtn = document.createElement('div');
-  dtBtn.className = 'dl-btn'; dtBtn.title = 'Download';
-  document.querySelector('.ticket-btn').insertAdjacentElement('beforebegin', dtBtn);
-
-  const clickDl = () => {
-    const s = songs[currentSong]; if (!s) return;
-    if (recs.has(s.file)) toast('Already downloaded', 'View', openDl);
-    else download(currentSong);
-  };
-  dtBtn.onclick = clickDl;
-
-  function updateBtns() {
-    const s = songs[currentSong], has = s && recs.has(s.file), b = s && busy.has(s.file);
-    dtBtn.innerHTML = has ? ICO_DONE : ICO_DL;
-    dtBtn.classList.toggle('dl-busy', !!b);
-}
-
-  /* ---------- Account: Downloads item ---------- */
-  const acBody = $('acBody');
-  function injectAc() {
-    if (!acBody.firstChild || acBody.querySelector('[data-ac="downloads"]')) return;
-    const card = acBody.querySelector('.ac-card'); if (!card) return;
-    card.insertAdjacentHTML('beforeend',
-      '<button class="ac-item" data-ac="downloads">' +
-      '<span class="ac-ico" style="background:#0ea5b7"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/></svg></span>' +
-      '<span class="ac-txt"><b>Downloads</b><small>' + recs.size + ' songs available offline</small></span>' + CHEV + '</button>');
-  }
-  new MutationObserver(injectAc).observe(acBody, { childList: true });   // re-adds it whenever the account page re-renders
-  acBody.addEventListener('click', e => { if (e.target.closest('[data-ac="downloads"]')) openDl(); });
-
-  /* ---------- Downloads page ---------- */
-  function renderDl() {
-    listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
-    const list = [...recs.values()].sort((a, b) => b.ts - a.ts);
-    const cur = songs[currentSong] && songs[currentSong].file;
-    const total = list.reduce((n, r) => n + r.size, 0);
-    if (!list.length) {
-      $('dlpBody').innerHTML = '<div class="dlp-empty">No downloads yet.<br>Tap the ⋮ on any song and choose Download to listen offline.</div>';
-      return;
-    }
-    $('dlpBody').innerHTML =
-      '<div class="dlp-sum"><span>' + list.length + ' songs · ' + fmtSize(total) + '</span>' +
-      '<button class="dlp-playall" data-d="all">Play all</button></div>' +
-      list.map(r => {
-        let img = '<span class="dlp-ph">🎵</span>';
-        if (r.coverBlob) { const u = URL.createObjectURL(r.coverBlob); listUrls.push(u); img = '<img src="' + u + '" alt="">'; }
-        return '<div class="dlp-row' + (r.file === cur ? ' active' : '') + '" data-d="play" data-f="' + esc(r.file) + '">' + img +
-          '<div class="dlp-info"><h3>' + esc(r.title) + '</h3><p>' + esc(r.artist) + ' · ' + fmtSize(r.size) + '</p></div>' +
-          '<button class="dlp-del" data-d="del" data-f="' + esc(r.file) + '" aria-label="Remove">✕</button></div>';
-      }).join('');
-  }
-  $('dlpBody').addEventListener('click', e => {
-    const el = e.target.closest('[data-d]'); if (!el) return;
-    if (el.dataset.d === 'all') playAll();
-    else if (el.dataset.d === 'del') { e.stopPropagation(); if (confirm('Remove this download?')) removeDl(el.dataset.f); }
-    else playRec(el.dataset.f);
-  });
-  window.openDl = function () { renderDl(); $('dlp').classList.add('show'); };
-  window.closeDl = function () { $('dlp').classList.remove('show'); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDl(); });
-
-  function refreshUI() {
-    updateBtns();
-    const sm = document.querySelector('[data-ac="downloads"] small');
-    if (sm) sm.textContent = recs.size + ' songs available offline';
-    if ($('dlp').classList.contains('show')) renderDl();
-  }
-
-  audio.addEventListener('loadstart', updateBtns);
-  window.addEventListener('vt-synced', init);
-  window.addEventListener('vt-signed-out', init);
-  init();
-} catch (err) { console.warn('Downloads disabled:', err); }
-})();
-</script>
-
-<script>
-/* ===== Lock screen / notification player (Media Session API) ===== */
-(function () {
-  if (!('mediaSession' in navigator)) return;
-  const ms = navigator.mediaSession;
-
-  const abs  = u => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
-  const mime = u => /\.webp/i.test(u) ? 'image/webp' : /\.png/i.test(u) ? 'image/png' : 'image/jpeg';
-
-  function setMeta() {
-    const s = songs[currentSong]; if (!s) return;
-    const src = abs(s.cover);
-    ms.metadata = new MediaMetadata({
-      title: s.title.trim(),
-      artist: s.artist,
-      album: 'VibeTunes · ' + s.category,
-      artwork: [96, 128, 192, 256, 384, 512].map(n => ({ src, sizes: n + 'x' + n, type: mime(src) }))
-    });
-  }
-  function setPos() {
-    if (!audio.duration || !isFinite(audio.duration)) return;
-    try {
-      ms.setPositionState({
-        duration: audio.duration,
-        playbackRate: audio.playbackRate || 1,
-        position: Math.min(audio.currentTime, audio.duration)
-      });
-    } catch (e) {}
-  }
-  function setState() {
-    if (audio.ended) return;                    // gaana badalte waqt "paused" mat dikhao, warna notification hat sakta hai
-    ms.playbackState = audio.paused ? 'paused' : 'playing';
-  }
-
-  // ---- lock screen buttons ----
-  const doPlay = () => {
-    if (!audio.src) loadSong(currentSong);
-    audio.play().then(() => { isPlaying = true; playBtn.textContent = '⏸'; renderPlaylist(); setState(); }).catch(() => {});
-  };
-  const doPause = () => {
-    audio.pause(); isPlaying = false; playBtn.textContent = '▶'; renderPlaylist(); setState();
-  };
-  const set = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) {} };
-
-  set('play', doPlay);
-  set('pause', doPause);
-  set('previoustrack', () => { isPlaying = true; previous(); });
-  set('nexttrack',     () => { isPlaying = true; next(); });
-  set('seekto', d => { if (d.seekTime != null) { audio.currentTime = d.seekTime; setPos(); } });
-  set('seekbackward', d => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); setPos(); });
-  set('seekforward',  d => { audio.currentTime = Math.min(audio.duration || 1e9, audio.currentTime + (d.seekOffset || 10)); setPos(); });
-  set('stop', doPause);
-
-  // ---- hamesha sync rakho ----
-  audio.addEventListener('loadstart', setMeta);
-  audio.addEventListener('loadedmetadata', () => { setMeta(); setPos(); });
-  audio.addEventListener('durationchange', setPos);
-  audio.addEventListener('play', () => { setState(); setPos(); });
-  audio.addEventListener('playing', () => { setState(); setPos(); });
-  audio.addEventListener('pause', setState);
-  audio.addEventListener('seeked', setPos);
-  let lastPos = 0;
-  audio.addEventListener('timeupdate', () => { if (Date.now() - lastPos > 3000) { lastPos = Date.now(); setPos(); } });
-
-  // app wapas khulne par notification dobara jaga do (agar swipe ho gaya ho)
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || audio.paused || !audio.src) return;
-    setMeta(); setState(); setPos();
-  });
-
-  setMeta();
-})();
-</script>
-
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-}
-</script>
-
 </body>
 </html>
