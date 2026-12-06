@@ -141,7 +141,7 @@ The project includes different screens and interactive experiences:
 
 🔗 Code:
 
-**GitHub Repository:** [View Source Code](YOUR_GITHUB_REPOSITORY_LINK)
+🌐 Live:
 
 ## 👨‍💻 Developed By
 
