@@ -139,7 +139,7 @@ The project includes different screens and interactive experiences:
 
 ## 🌐 Live Demo
 
-**Live Website:** [VibeTunes – Live Demo](YOUR_LIVE_WEBSITE_LINK)
+**🔗 Code:
 
 **GitHub Repository:** [View Source Code](YOUR_GITHUB_REPOSITORY_LINK)
 
