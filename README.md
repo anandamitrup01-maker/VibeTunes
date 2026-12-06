@@ -141,7 +141,7 @@ The project includes different screens and interactive experiences:
 
 🔗 Code: https://github.com/anandamitrup01-maker/VibeTunes/blob/main/index.html
 
-🌐 Live:
+🌐 Live: https://vibetunes-4a7ed.web.app/
 
 ## 👨‍💻 Developed By
 
