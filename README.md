@@ -139,7 +139,7 @@ The project includes different screens and interactive experiences:
 
 ## 🌐 Live Demo
 
-🔗 Code:
+🔗 Code: https://github.com/anandamitrup01-maker/VibeTunes/blob/main/index.html
 
 🌐 Live:
 
